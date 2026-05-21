@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")/.." >/dev/null 2>&1 && pwd)/lib/utils.bash"
+
+query="${1:-}"
+
+if [ -n "$query" ]; then
+  list_versions_newline | awk -v q="$query" '
+    $0 == q || index($0, q ".") == 1 || index($0, q) == 1 { print }
+  ' | tail -n 1
+else
+  list_versions_newline | tail -n 1
+fi

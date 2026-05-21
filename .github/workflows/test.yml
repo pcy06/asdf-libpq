@@ -1,0 +1,32 @@
+name: test
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential curl ca-certificates perl libssl-dev libreadline-dev zlib1g-dev
+
+      - name: Install macOS dependencies
+        if: runner.os == 'macOS'
+        run: |
+          brew install openssl@3 readline
+
+      - name: Test scripts
+        run: ./scripts/test
+
+      - name: Full install smoke test
+        run: ASDF_LIBPQ_TEST_INSTALL=1 ASDF_LIBPQ_TEST_VERSION=18.4 ./scripts/test

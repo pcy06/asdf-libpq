@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")/.." >/dev/null 2>&1 && pwd)/lib/utils.bash"
+
+version="${ASDF_INSTALL_VERSION:-}"
+install_type="${ASDF_INSTALL_TYPE:-version}"
+install_path="${ASDF_INSTALL_PATH:-}"
+download_path="${ASDF_DOWNLOAD_PATH:-}"
+
+[ "$install_type" = "version" ] || fail "only version installs are supported"
+[ -n "$version" ] || fail "ASDF_INSTALL_VERSION is required"
+[ -n "$install_path" ] || fail "ASDF_INSTALL_PATH is required"
+
+need_cmd tar
+need_cmd make
+need_cmd cc
+
+if [ -n "$download_path" ] && [ -s "$download_path/postgresql-$version.tar.gz" ]; then
+  tarball="$download_path/postgresql-$version.tar.gz"
+else
+  fallback_download_path="${download_path:-$(mktemp -d "${TMPDIR:-/tmp}/asdf-libpq-download.XXXXXX")}"
+  tarball="$(download_postgres_source "$version" "$fallback_download_path")"
+fi
+
+build_root="$(mktemp -d "${TMPDIR:-/tmp}/asdf-libpq-build.XXXXXX")"
+staging_root="$(mktemp -d "${TMPDIR:-/tmp}/asdf-libpq-destdir.XXXXXX")"
+
+cleanup() {
+  rm -rf "$build_root" "$staging_root"
+}
+trap cleanup EXIT
+
+tar -xzf "$tarball" -C "$build_root"
+source_path="$build_root/postgresql-$version"
+[ -d "$source_path" ] || fail "extracted source directory not found: $source_path"
+
+configure_options=("--prefix=$install_path" "--without-icu")
+
+with_openssl="${ASDF_LIBPQ_WITH_OPENSSL:-auto}"
+with_readline="${ASDF_LIBPQ_WITH_READLINE:-auto}"
+with_zlib="${ASDF_LIBPQ_WITH_ZLIB:-auto}"
+
+if ! falsy "$with_openssl"; then
+  if openssl_prefix="$(detect_openssl_prefix)"; then
+    add_prefix_flags "$openssl_prefix"
+    configure_options+=("--with-ssl=openssl")
+  elif truthy "$with_openssl"; then
+    fail "OpenSSL requested but not found. Set OPENSSL_ROOT_DIR or install openssl development files."
+  else
+    msg "OpenSSL not found; building libpq without TLS support"
+  fi
+fi
+
+if ! falsy "$with_readline"; then
+  if readline_prefix="$(detect_readline_prefix)"; then
+    add_prefix_flags "$readline_prefix"
+  elif truthy "$with_readline"; then
+    fail "readline requested but not found. Set READLINE_ROOT_DIR or install readline development files."
+  else
+    configure_options+=("--without-readline")
+    msg "readline not found; building psql without interactive line editing"
+  fi
+else
+  configure_options+=("--without-readline")
+fi
+
+if ! falsy "$with_zlib"; then
+  if zlib_prefix="$(detect_zlib_prefix)"; then
+    add_prefix_flags "$zlib_prefix"
+  elif truthy "$with_zlib"; then
+    fail "zlib requested but not found. Set ZLIB_ROOT_DIR or install zlib development files."
+  else
+    configure_options+=("--without-zlib")
+    msg "zlib not found; building without zlib support"
+  fi
+else
+  configure_options+=("--without-zlib")
+fi
+
+if [ -n "${ASDF_LIBPQ_CONFIGURE_OPTIONS:-}" ]; then
+  # shellcheck disable=SC2206
+  extra_configure_options=($ASDF_LIBPQ_CONFIGURE_OPTIONS)
+  configure_options+=("${extra_configure_options[@]}")
+fi
+
+jobs="$(make_jobs)"
+
+msg "configuring PostgreSQL $version for client-only install"
+(
+  cd "$source_path"
+  ./configure "${configure_options[@]}"
+)
+
+make_install_dir() {
+  local dir="$1"
+  msg "building $dir"
+  make -C "$source_path/$dir" -j "$jobs"
+  msg "installing $dir"
+  make -C "$source_path/$dir" install DESTDIR="$staging_root"
+}
+
+make_install_dir "src/interfaces/libpq"
+make_install_dir "src/bin/pg_config"
+make_install_dir "src/bin/psql"
+make_install_dir "src/bin/pg_dump"
+make_install_dir "src/bin/scripts"
+
+staged_install_path="$staging_root$install_path"
+
+if [ ! -x "$staged_install_path/bin/psql" ]; then
+  fail "psql was not installed into staging path"
+fi
+
+rm -rf "$install_path"
+mkdir -p "$(dirname "$install_path")"
+mv "$staged_install_path" "$install_path"
+trap - EXIT
+rm -rf "$build_root" "$staging_root"
+
+msg "installed libpq client tools $version to $install_path"

@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+source "$(cd -P "$(dirname "${BASH_SOURCE[0]}")/.." >/dev/null 2>&1 && pwd)/lib/utils.bash"
+
+version="${ASDF_INSTALL_VERSION:-}"
+install_type="${ASDF_INSTALL_TYPE:-version}"
+download_path="${ASDF_DOWNLOAD_PATH:-}"
+
+[ "$install_type" = "version" ] || fail "only version installs are supported"
+[ -n "$version" ] || fail "ASDF_INSTALL_VERSION is required"
+[ -n "$download_path" ] || fail "ASDF_DOWNLOAD_PATH is required"
+
+download_postgres_source "$version" "$download_path" >/dev/null

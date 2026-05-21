@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+cat <<EOF
+export PATH="\$ASDF_INSTALL_PATH/bin:\$PATH"
+export PG_CONFIG="\$ASDF_INSTALL_PATH/bin/pg_config"
+export LDFLAGS="-L\$ASDF_INSTALL_PATH/lib \${LDFLAGS:-}"
+export CPPFLAGS="-I\$ASDF_INSTALL_PATH/include \${CPPFLAGS:-}"
+export PKG_CONFIG_PATH="\$ASDF_INSTALL_PATH/lib/pkgconfig\${PKG_CONFIG_PATH:+:\$PKG_CONFIG_PATH}"
+EOF

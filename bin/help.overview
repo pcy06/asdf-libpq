@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+cat <<'EOF'
+Installs PostgreSQL client tooling and libpq from official PostgreSQL source
+releases without installing or initializing a PostgreSQL server.
+
+Installed executables include psql, pg_dump, pg_restore, pg_dumpall,
+createdb, dropdb, createuser, dropuser, clusterdb, vacuumdb, reindexdb,
+pg_isready, and pg_config.
+EOF

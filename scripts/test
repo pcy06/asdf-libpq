@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+repo_root="$(cd -P "$(dirname "${BASH_SOURCE[0]}")/.." >/dev/null 2>&1 && pwd)"
+cd "$repo_root"
+
+for script in bin/* lib/*.bash; do
+  bash -n "$script"
+done
+
+latest="$(bin/latest-stable)"
+case "$latest" in
+  [0-9]*.[0-9]* | [0-9]*.[0-9]*.[0-9]*) ;;
+  *) echo "unexpected latest version: $latest" >&2; exit 1 ;;
+esac
+
+list_output="$(bin/list-all)"
+case "$list_output" in
+  *"$latest"*) ;;
+  *) echo "latest version not present in list-all output" >&2; exit 1 ;;
+esac
+
+if [ "${ASDF_LIBPQ_TEST_INSTALL:-0}" = "1" ]; then
+  version="${ASDF_LIBPQ_TEST_VERSION:-$latest}"
+  test_root="$repo_root/.asdf-test"
+  download_path="$test_root/download"
+  install_path="$test_root/install/$version"
+
+  rm -rf "$test_root"
+  mkdir -p "$download_path" "$(dirname "$install_path")"
+
+  ASDF_INSTALL_TYPE=version \
+  ASDF_INSTALL_VERSION="$version" \
+  ASDF_DOWNLOAD_PATH="$download_path" \
+    bin/download
+
+  ASDF_INSTALL_TYPE=version \
+  ASDF_INSTALL_VERSION="$version" \
+  ASDF_DOWNLOAD_PATH="$download_path" \
+  ASDF_INSTALL_PATH="$install_path" \
+    bin/install
+
+  "$install_path/bin/psql" --version
+  "$install_path/bin/pg_config" --version
+
+  for forbidden in postgres pg_ctl initdb; do
+    if [ -e "$install_path/bin/$forbidden" ]; then
+      echo "server binary should not be installed: $forbidden" >&2
+      exit 1
+    fi
+  done
+fi
+
+echo "ok"
